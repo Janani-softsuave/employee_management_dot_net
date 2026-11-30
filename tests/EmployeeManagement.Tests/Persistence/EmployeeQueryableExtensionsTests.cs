@@ -108,6 +108,19 @@ public class EmployeeQueryableExtensionsTests
         Assert.Equal(2, result.Count);
     }
 
+    // Regression test (Week 3, Day 14 review finding #1): (page - 1) * pageSize overflowed int,
+    // wrapped to a negative Skip and returned the first page again for absurd page numbers.
+    [Fact]
+    public void ApplyPaging_HugePageNumber_ReturnsEmptyPageInsteadOfOverflowing()
+    {
+        var result = Sample()
+            .ApplySorting(new EmployeeQueryParameters())
+            .ApplyPaging(new EmployeeQueryParameters { Page = int.MaxValue, PageSize = 50 })
+            .ToList();
+
+        Assert.Empty(result);
+    }
+
     [Theory]
     [InlineData(0, 1)]
     [InlineData(-5, 1)]

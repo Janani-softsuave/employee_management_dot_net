@@ -53,8 +53,10 @@ Order matters: each middleware wraps everything registered after it.
 
 ```
 Request
+  → CorrelationIdMiddleware       reuses/creates X-Correlation-ID, adds it to the log scope and response
   → ExceptionHandlingMiddleware   catches any exception, returns ProblemDetails
   → RequestLoggingMiddleware      logs method, path, status, duration (no bodies or headers)
+  → Security headers, HSTS (non-Development), Cache-Control: no-store on /api
   → HttpsRedirection
   → Authentication                reads the JWT, builds the user (401 if token invalid)
   → Authorization                 checks roles/policies (403 if not allowed)
@@ -137,7 +139,9 @@ All endpoints except `POST /api/auth/login` require a `Bearer` token.
 | DELETE | `/api/employees/{id}` | Admin | 204 | 401, 403, 404 |
 | GET | `/api/departments` | any user | 200 | 401 |
 | GET | `/api/departments/{id}` | any user | 200 | 401, 404 |
-| GET | `/api/departments/summary` | any user | 200 | 401 |
+| GET | `/api/departments/summary?minSalary=` (Dapper, parameterized SQL) | any user | 200 | 400, 401 |
+| GET | `/health/live` | anonymous | 200 | none (process is up) |
+| GET | `/health/ready` (database check) | anonymous | 200 | 503 |
 | POST | `/api/departments` | Admin | 201 + Location | 400, 401, 403, 409 |
 | PUT | `/api/departments/{id}` | Admin | 204 | 400, 401, 403, 404, 409 |
 | DELETE | `/api/departments/{id}` | Admin | 204 | 401, 403, 404, 409 (has employees) |
@@ -209,17 +213,34 @@ The app refuses to start if `Jwt:Key` is missing or shorter than 32 characters.
 ## Tests
 
 ```bash
+dotnet build
 dotnet test
 ```
 
-Tests use hand-written in-memory fakes (no database), a fixed clock for deterministic dates, and cover
-normal, boundary and invalid inputs, middleware status mapping, JWT contents, and the authorization
-attributes on every endpoint. `CreateAsync_DuplicateEmailWithDifferentCase_ThrowsConflictException`
+Three kinds of tests (194 in total, see [docs/Week3/TestResults.md](docs/Week3/TestResults.md)):
+
+* **Unit tests:** hand-written in-memory fakes, NSubstitute mocks (`EmployeeServiceMockTests`), a fixed clock, normal,
+  boundary and invalid inputs, middleware status mapping, JWT contents, authorization attributes on every endpoint.
+* **Data tests:** the Dapper SQL runs against in-memory SQLite (`DapperDepartmentSummaryReaderTests`).
+* **Integration tests** (`tests/.../Integration`): `WebApplicationFactory<Program>` boots the real API in memory with
+  SQLite in place of SQL Server and a frozen clock. They cover login, 401/403/400/404/409, CRUD, paging, health
+  checks, correlation ids and the Dapper endpoint. No SQL Server or secrets are needed to run them. `CreateAsync_DuplicateEmailWithDifferentCase_ThrowsConflictException`
 is the regression test for the case-sensitive duplicate-email defect.
 
 ## Known limitations
 
+* Integration tests substitute in-memory SQLite for SQL Server, so SQL Server-specific behaviour (collation, decimal
+  handling, unique-violation error codes) is only verified manually against LocalDB.
+* No rate limiting on login, and a concurrent duplicate e-mail surfaces as 500 instead of 409
+  (see [docs/Week3/CodeReview.md](docs/Week3/CodeReview.md)).
 * LocalDB is used for easy local setup; point `ConnectionStrings:DefaultConnection` at a full SQL Server for other environments.
 * Demo users come from configuration, with no registration, password hashing or refresh tokens.
 * There is no optimistic concurrency token; the last write wins.
 * The build/test evidence (`dotnet build`, `dotnet test` output) should be captured on the machine you submit from.
+
+## Week 3 documentation
+
+Integration testing, Dapper and performance, production readiness (health checks, structured logs, CI), code review,
+architecture presentation and interview preparation: see [docs/Week3/README.md](docs/Week3/README.md).
+CI pipeline: `.github/workflows/ci.yml`. Operational notes (configuration, health endpoints, logs, known risks):
+[docs/Week3/ProductionReadiness.md](docs/Week3/ProductionReadiness.md).

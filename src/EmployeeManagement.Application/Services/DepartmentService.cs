@@ -10,18 +10,18 @@ namespace EmployeeManagement.Application.Services;
 public class DepartmentService : IDepartmentService
 {
     private readonly IDepartmentRepository _departmentRepository;
-    private readonly IEmployeeRepository _employeeRepository;
+    private readonly IDepartmentSummaryReader _summaryReader;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<DepartmentService> _logger;
 
     public DepartmentService(
         IDepartmentRepository departmentRepository,
-        IEmployeeRepository employeeRepository,
+        IDepartmentSummaryReader summaryReader,
         IUnitOfWork unitOfWork,
         ILogger<DepartmentService> logger)
     {
         _departmentRepository = departmentRepository;
-        _employeeRepository = employeeRepository;
+        _summaryReader = summaryReader;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -87,20 +87,17 @@ public class DepartmentService : IDepartmentService
         _logger.LogInformation("Deleted department {DepartmentId}", id);
     }
 
-    public async Task<IReadOnlyList<DepartmentSummaryDto>> GetSummariesAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<DepartmentSummaryDto>> GetSummariesAsync(
+        decimal? minSalary = null, CancellationToken cancellationToken = default)
     {
-        var employees = await _employeeRepository.GetAllWithDepartmentAsync(cancellationToken);
+        if (minSalary is < 0)
+        {
+            throw new BusinessValidationException("minSalary", "Minimum salary cannot be negative.");
+        }
 
-        return employees
-            .Where(e => e.IsActive)
-            .GroupBy(e => new { e.DepartmentId, DepartmentName = e.Department?.Name ?? "Unknown" })
-            .Select(g => new DepartmentSummaryDto(
-                g.Key.DepartmentId,
-                g.Key.DepartmentName,
-                g.Count(),
-                Math.Round(g.Average(e => e.Salary), 2)))
-            .OrderBy(s => s.DepartmentName)
-            .ToList();
+        // Performance fix (Week 3, Day 12): the aggregation now runs in SQL via Dapper.
+        // Before, every employee row was loaded into memory and grouped with LINQ.
+        return await _summaryReader.GetSummariesAsync(minSalary, cancellationToken);
     }
 
     private async Task EnsureNameIsUniqueAsync(string name, int? excludeDepartmentId, CancellationToken cancellationToken)

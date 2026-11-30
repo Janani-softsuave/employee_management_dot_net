@@ -14,5 +14,6 @@ public interface IDepartmentService
 
     Task DeleteAsync(int id, CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<DepartmentSummaryDto>> GetSummariesAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<DepartmentSummaryDto>> GetSummariesAsync(
+        decimal? minSalary = null, CancellationToken cancellationToken = default);
 }

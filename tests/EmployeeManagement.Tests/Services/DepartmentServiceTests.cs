@@ -1,10 +1,12 @@
 using EmployeeManagement.Application.DTOs.Departments;
 using EmployeeManagement.Application.Exceptions;
+using EmployeeManagement.Application.Interfaces;
 using EmployeeManagement.Application.Services;
 using EmployeeManagement.Domain.Entities;
 using EmployeeManagement.Tests.Builders;
 using EmployeeManagement.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace EmployeeManagement.Tests.Services;
 
@@ -12,6 +14,7 @@ public class DepartmentServiceTests
 {
     private readonly FakeDepartmentRepository _departments = new();
     private readonly FakeEmployeeRepository _employees;
+    private readonly IDepartmentSummaryReader _summaryReader = Substitute.For<IDepartmentSummaryReader>();
     private readonly DepartmentService _sut;
 
     public DepartmentServiceTests()
@@ -21,7 +24,7 @@ public class DepartmentServiceTests
 
         _sut = new DepartmentService(
             _departments,
-            _employees,
+            _summaryReader,
             new FakeUnitOfWork(),
             NullLogger<DepartmentService>.Instance);
     }
@@ -75,37 +78,33 @@ public class DepartmentServiceTests
     }
 
     [Fact]
-    public async Task GetSummariesAsync_GroupsActiveEmployeesByDepartmentWithAverageSalary()
+    public async Task GetSummariesAsync_DelegatesToReaderWithMinSalaryFilter()
     {
+        // A mock (NSubstitute) is used here because we want to verify the interaction:
+        // the service must pass the filter through and return exactly what the reader produced.
+        IReadOnlyList<DepartmentSummaryDto> expected = [new DepartmentSummaryDto(1, "Engineering", 2, 150m)];
+        _summaryReader.GetSummariesAsync(50m, Arg.Any<CancellationToken>()).Returns(expected);
 
-        _departments.Departments.Add(new Department { Id = 1, Name = "Engineering" });
-        _departments.Departments.Add(new Department { Id = 2, Name = "Finance" });
-        _employees.Employees.Add(TestData.Employee(id: 1, email: "a@x.com", departmentId: 1, salary: 100m));
-        _employees.Employees.Add(TestData.Employee(id: 2, email: "b@x.com", departmentId: 1, salary: 200m));
-        _employees.Employees.Add(TestData.Employee(id: 3, email: "c@x.com", departmentId: 2, salary: 300m));
-        _employees.Employees.Add(TestData.Employee(id: 4, email: "d@x.com", departmentId: 2, salary: 900m, isActive: false));
+        var summaries = await _sut.GetSummariesAsync(50m);
 
-        var summaries = await _sut.GetSummariesAsync();
+        Assert.Same(expected, summaries);
+        await _summaryReader.Received(1).GetSummariesAsync(50m, Arg.Any<CancellationToken>());
+    }
 
-        Assert.Collection(
-            summaries,
-            engineering =>
-            {
-                Assert.Equal("Engineering", engineering.DepartmentName);
-                Assert.Equal(2, engineering.EmployeeCount);
-                Assert.Equal(150m, engineering.AverageSalary);
-            },
-            finance =>
-            {
-                Assert.Equal("Finance", finance.DepartmentName);
-                Assert.Equal(1, finance.EmployeeCount);
-                Assert.Equal(300m, finance.AverageSalary);
-            });
+    [Fact]
+    public async Task GetSummariesAsync_NegativeMinSalary_ThrowsValidationAndNeverQueries()
+    {
+        await Assert.ThrowsAsync<BusinessValidationException>(() => _sut.GetSummariesAsync(-1m));
+
+        await _summaryReader.DidNotReceiveWithAnyArgs().GetSummariesAsync(default, default);
     }
 
     [Fact]
     public async Task GetSummariesAsync_NoEmployees_ReturnsEmptyList()
     {
+        _summaryReader.GetSummariesAsync(null, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<DepartmentSummaryDto>());
+
         var summaries = await _sut.GetSummariesAsync();
 
         Assert.Empty(summaries);
