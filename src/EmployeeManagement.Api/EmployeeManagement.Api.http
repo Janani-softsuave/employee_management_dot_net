@@ -193,3 +193,45 @@ Authorization: Bearer {{adminToken}}
 ###
 DELETE {{host}}/api/departments/1
 Authorization: Bearer {{userToken}}
+
+
+### ---------------- Week 3 ----------------
+
+###
+# Department summary with a parameterized Dapper query (minSalary is bound as a SQL parameter)
+GET {{host}}/api/departments/summary?minSalary=80000
+Authorization: Bearer {{userToken}}
+
+###
+# Failure: negative minSalary -> 400
+GET {{host}}/api/departments/summary?minSalary=-5
+Authorization: Bearer {{userToken}}
+
+###
+# Failure: injection attempt is rejected by model binding -> 400
+GET {{host}}/api/departments/summary?minSalary=0;DROP%20TABLE%20Employees;--
+Authorization: Bearer {{userToken}}
+
+###
+# Pagination with predictable ordering (page 2, 2 per page, sorted by e-mail)
+GET {{host}}/api/employees?sortBy=email&page=2&pageSize=2
+Authorization: Bearer {{userToken}}
+
+###
+# Page far past the end -> 200 with an empty items array (regression for the paging overflow)
+GET {{host}}/api/employees?page=2147483647&pageSize=50
+Authorization: Bearer {{userToken}}
+
+###
+# Liveness (anonymous)
+GET {{host}}/health/live
+
+###
+# Readiness (anonymous, checks the database)
+GET {{host}}/health/ready
+
+###
+# Correlation id: the same value is returned in the X-Correlation-ID header and the error body
+GET {{host}}/api/employees/9999
+Authorization: Bearer {{userToken}}
+X-Correlation-ID: demo-123

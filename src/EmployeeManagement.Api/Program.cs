@@ -1,5 +1,6 @@
 using System.Text;
 using EmployeeManagement.Api.Authorization;
+using EmployeeManagement.Api.Health;
 using EmployeeManagement.Api.Middleware;
 using EmployeeManagement.Api.OpenApi;
 using EmployeeManagement.Application;
@@ -7,6 +8,7 @@ using EmployeeManagement.Infrastructure;
 using EmployeeManagement.Infrastructure.Authentication;
 using EmployeeManagement.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -51,7 +53,15 @@ builder.Services
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(AuthorizationPolicies.AdminOnly, policy => policy.RequireRole(Roles.Admin));
 
+// Liveness = "the process is up" (no dependencies checked).
+// Readiness = "dependencies work" (tagged checks, here the database).
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<AppDbContext>("database", tags: ["ready"]);
+
 var app = builder.Build();
+
+// Outermost: every later middleware (and every log line) can use the correlation id.
+app.UseMiddleware<CorrelationIdMiddleware>();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
@@ -59,6 +69,11 @@ app.UseMiddleware<RequestLoggingMiddleware>();
 
 app.Use(async (context, next) =>
 {
+    // API hardening: basic response headers on every response.
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    context.Response.Headers.XFrameOptions = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+
     if (context.Request.Path.StartsWithSegments("/api"))
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -75,6 +90,10 @@ if (app.Environment.IsDevelopment())
     using var scope = app.Services.CreateScope();
     scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
 }
+else if (!app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHsts();
+}
 
 app.UseHttpsRedirection();
 
@@ -86,4 +105,19 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = _ => false,
+    ResponseWriter = HealthResponseWriter.WriteAsync
+}).AllowAnonymous();
+
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready"),
+    ResponseWriter = HealthResponseWriter.WriteAsync
+}).AllowAnonymous();
+
 app.Run();
+
+// Makes the entry point visible to WebApplicationFactory<Program> in the integration tests.
+public partial class Program;

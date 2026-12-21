@@ -42,10 +42,12 @@ public class DepartmentsController : ControllerBase
 
     [HttpGet("summary")]
     [ProducesResponseType(typeof(IReadOnlyList<DepartmentSummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<IReadOnlyList<DepartmentSummaryDto>>> GetDepartmentSummaries(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<DepartmentSummaryDto>>> GetDepartmentSummaries(
+        [FromQuery] decimal? minSalary, CancellationToken cancellationToken)
     {
-        var summaries = await _departmentService.GetSummariesAsync(cancellationToken);
+        var summaries = await _departmentService.GetSummariesAsync(minSalary, cancellationToken);
 
         return Ok(summaries);
     }

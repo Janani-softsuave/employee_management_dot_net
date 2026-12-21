@@ -50,6 +50,10 @@ public static class EmployeeQueryableExtensions
     {
         var page = Math.Max(parameters.Page, 1);
 
-        return query.Skip((page - 1) * parameters.PageSize).Take(parameters.PageSize);
+        // Compute in long: (page - 1) * pageSize overflows int for huge page numbers, which wrapped to a
+        // negative Skip and silently returned the first page again (Week 3 code review finding #1).
+        var skip = (long)(page - 1) * parameters.PageSize;
+
+        return query.Skip((int)Math.Min(skip, int.MaxValue)).Take(parameters.PageSize);
     }
 }

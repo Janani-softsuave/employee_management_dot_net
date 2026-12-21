@@ -59,6 +59,11 @@ public class ExceptionHandlingMiddleware
         problem.Instance = context.Request.Path;
         problem.Extensions["traceId"] = context.TraceIdentifier;
 
+        if (context.Items.TryGetValue(CorrelationIdMiddleware.ItemKey, out var correlationId))
+        {
+            problem.Extensions["correlationId"] = correlationId;
+        }
+
         context.Response.StatusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
         await context.Response.WriteAsJsonAsync(problem, problem.GetType(), options: null, contentType: "application/problem+json");
     }
